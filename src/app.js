@@ -4,7 +4,7 @@ const path = require("node:path");
 const { isIP } = require("node:net");
 const { normalizeIP, isNonPublicIP } = require("./lib/ip");
 const express = require("express");
-const { createAdminAuth, createStagingAccessGate, isSameOrigin } = require("./auth/adminAuth");
+const { createAdminAuth, isSameOrigin } = require("./auth/adminAuth");
 const { createRateLimiter } = require("./lib/rateLimit");
 const { validateClientSignals } = require("./lib/validateClientSignals");
 const { createLogger } = require("./lib/log");
@@ -100,7 +100,6 @@ function createApp({ config, repository, visitorService, geoService, analytics, 
     next();
   });
 
-  if (config.stagingMode) app.use(createStagingAccessGate(config.stagingAccessPassword));
   app.use((req, res, next) => {
     let limiter = null;
     if ((req.method === "POST" && ["/api/public/intelligence", "/api/track", "/api/analytics/pageview"].includes(req.path)) ||
