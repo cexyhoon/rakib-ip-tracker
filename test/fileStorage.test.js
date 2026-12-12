@@ -425,7 +425,7 @@ test("production storage still rejects missing persistent mount even when an eph
   await assert.rejects(fs.access(file), { code: "ENOENT" });
 });
 
-test("temporary staging server starts with no MongoDB variables and applies the access gate", async t => {
+test("temporary staging server starts without MongoDB or an extra public access gate", async t => {
   const { directory } = await fixture();
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const { start } = require("../src/server");
@@ -443,7 +443,7 @@ test("temporary staging server starts with no MongoDB variables and applies the 
   try {
     const origin = `http://127.0.0.1:${first.server.address().port}`;
     assert.equal((await fetch(`${origin}/healthz`)).status, 200);
-    assert.equal((await fetch(`${origin}/api/public/history`)).status, 401);
+    assert.equal((await fetch(`${origin}/api/public/history`)).status, 200);
     assert.equal(Object.keys(require.cache).some(file => file.includes("/node_modules/mongodb/")), false);
   } finally {
     first.server.closeAllConnections?.();
