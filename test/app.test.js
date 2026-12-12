@@ -93,7 +93,18 @@ async function withServer(fn, { rateLimit = 30, trustProxyHops = 0, stagingPassw
     const unsubscribe = originalSubscribe(listener);
     return () => { activeSSEListeners -= 1; unsubscribe(); };
   };
-  const geoService = { health: () => ({ provider: "mock", state: "error", lastCheckedAt: null, lastErrorCode: "network_error" }) };
+  const geoService = {
+    health: () => ({ provider: "mock", state: "online", lastCheckedAt: null, lastErrorCode: null }),
+    async lookup(ip) {
+      const value = item => ({ value: item, status: item == null ? "unavailable" : "available" });
+      return { status: "partial", precision: "approximate", source: "mock",
+        fields: { country: value("United States"), countryCode: value("US"), region: value("Virginia"),
+          city: value("Ashburn"), postal: value(null), timezone: value("America/New_York"),
+          isp: value("Example ISP"), organization: value("Example Network"), asn: value("AS15169"),
+          latitude: value(39.03), longitude: value(-77.5) },
+        security: { vpn: value(false), proxy: value(false), tor: value(false), hosting: value(true) } };
+    }
+  };
   const loggedErrors = [];
   const config = { adminPassword: password, nodeEnv: "test", trustProxyHops, publicRateLimit: rateLimit, loginRateLimit: 5,
     ...(secureCookies ? { secureCookies: true } : {}),
@@ -345,6 +356,49 @@ test("session and security analytics restore privacy-reduced legacy contracts be
     assert.equal(overview.availability.historical, false);
     assert.ok(overview.availability.collectedFrom);
     assert.equal((await fetch(`${origin}/api/analytics/sessions?limit=0`, { headers: { Cookie: cookie } })).status, 400);
+  });
+});
+
+test("arbitrary public IP lookup is admin-protected and returns approximate network data", async () => {
+  await withServer(async ({ origin }) => {
+    const denied = await fetch(origin + "/api/admin/ip-lookup", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ip: "8.8.8.8" })
+    });
+    assert.equal(denied.status, 401);
+
+    const login = await fetch(origin + "/api/admin/auth/login", {
+      method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({ password })
+    });
+    const cookie = login.headers.get("set-cookie").split(";")[0];
+    const response = await fetch(origin + "/api/admin/ip-lookup", {
+      method: "POST", headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ ip: "8.8.8.8" })
+    });
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(payload.data.ip, "8.8.8.8");
+    assert.equal(payload.data.version, "IPv4");
+    assert.equal(payload.data.geo.fields.city.value, "Ashburn");
+    assert.equal(payload.data.geo.precision, "approximate");
+    assert.match(payload.data.notice, /does not reveal GPS/i);
+  });
+});
+
+test("arbitrary IP lookup rejects invalid and non-public addresses", async () => {
+  await withServer(async ({ origin }) => {
+    const login = await fetch(origin + "/api/admin/auth/login", {
+      method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({ password })
+    });
+    const cookie = login.headers.get("set-cookie").split(";")[0];
+    const lookup = ip => fetch(origin + "/api/admin/ip-lookup", {
+      method: "POST", headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ ip })
+    });
+    assert.equal((await lookup("not-an-ip")).status, 400);
+    assert.equal((await lookup("192.168.1.10")).status, 422);
+    assert.equal((await lookup("203.0.113.8")).status, 422);
   });
 });
 
