@@ -222,6 +222,62 @@ async function loadProfile() {
   }
 }
 
+
+function renderPublicIpLookup(data) {
+  const fields = data.geo?.fields || {};
+  const security = data.geo?.security || {};
+  const rows = [
+    ["Country", fields.country?.value], ["Region", fields.region?.value],
+    ["City", fields.city?.value], ["Postal code", fields.postal?.value],
+    ["Timezone", fields.timezone?.value], ["ISP", fields.isp?.value],
+    ["Organization", fields.organization?.value], ["ASN", fields.asn?.value],
+    ["Latitude (approx.)", fields.latitude?.value], ["Longitude (approx.)", fields.longitude?.value],
+    ["VPN (provider signal)", security.vpn?.value], ["Proxy (provider signal)", security.proxy?.value],
+    ["Tor (provider signal)", security.tor?.value], ["Hosting (provider signal)", security.hosting?.value]
+  ];
+  const value = item => item === null || item === undefined || item === "" ? "Unavailable"
+    : typeof item === "boolean" ? (item ? "Yes" : "No") : String(item);
+  const coordinates = [Number(fields.latitude?.value), Number(fields.longitude?.value)];
+  const hasCoordinates = coordinates.every(Number.isFinite) && Math.abs(coordinates[0]) <= 90 && Math.abs(coordinates[1]) <= 180;
+  const mapLink = hasCoordinates
+    ? '<a class="button button-quiet" href="https://www.openstreetmap.org/?mlat=' + encodeURIComponent(coordinates[0]) +
+      '&mlon=' + encodeURIComponent(coordinates[1]) + '#map=9/' + encodeURIComponent(coordinates[0]) + '/' +
+      encodeURIComponent(coordinates[1]) + '" target="_blank" rel="noopener noreferrer">View approximate map</a>'
+    : "";
+  byId("public-ip-lookup-results").innerHTML =
+    '<div class="ip-lookup-summary"><strong>' + escapeHTML(data.ip) + '</strong><span>' +
+    escapeHTML(data.version) + ' · ' + escapeHTML(data.geo?.source || "Geolocation provider") + '</span></div>' +
+    '<div class="ip-lookup-grid">' + rows.map(([label, item]) =>
+      '<div class="dialog-field"><span>' + escapeHTML(label) + '</span><strong>' + escapeHTML(value(item)) + '</strong></div>'
+    ).join("") + '</div><div class="ip-lookup-map-link">' + mapLink + '</div><p class="map-disclaimer">' +
+    escapeHTML(data.notice || "Approximate IP geolocation only; not an exact GPS location.") + '</p>';
+  byId("public-ip-lookup-results").hidden = false;
+}
+
+byId("public-ip-lookup-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const ip = byId("public-ip-lookup-input").value.trim();
+  if (!ip) return;
+  const button = byId("public-ip-lookup-button");
+  const state = byId("public-ip-lookup-state");
+  button.disabled = true;
+  byId("public-ip-lookup-results").hidden = true;
+  state.textContent = "Looking up public IP…";
+  try {
+    const response = await fetch("/api/public/ip-lookup", {
+      method: "POST", cache: "no-store", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ip })
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.success || !payload.data) throw new Error(payload.error?.message || "IP lookup failed.");
+    renderPublicIpLookup(payload.data);
+    state.textContent = payload.data.geo?.status === "failed" ? "Provider lookup failed. Try again later."
+      : payload.data.geo?.status === "unavailable" ? "The provider returned no usable geolocation details."
+      : "Lookup complete. Location precision is approximate.";
+  } catch (error) { state.textContent = error.message || "IP lookup failed."; }
+  finally { button.disabled = false; }
+});
+
 byId("refresh-profile").addEventListener("click", loadProfile);
 
 byId("request-location").addEventListener("click", () => {
