@@ -47,6 +47,7 @@ function createApp({ config, repository, visitorService, geoService, analytics, 
   const historyLimiter = createRateLimiter({ windowMs: 60_000, max: config.publicRateLimit * 2, now, bucketName: "history", ...sharedLimit });
   const loginLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: config.loginRateLimit, now, bucketName: "login", ...sharedLimit });
   const ipLookupLimiter = createRateLimiter({ windowMs: 60_000, max: 20, now, bucketName: "admin-ip-lookup", ...sharedLimit });
+  const publicIpLookupLimiter = createRateLimiter({ windowMs: 60_000, max: 10, now, bucketName: "public-ip-lookup", ...sharedLimit });
   const requestCounts = new Map();
 
   app.disable("x-powered-by");
@@ -219,7 +220,7 @@ function createApp({ config, repository, visitorService, geoService, analytics, 
     try { res.json({ success: true, authenticated: await auth.isAuthenticated(req) }); } catch (error) { next(error); }
   });
 
-  app.post("/api/admin/ip-lookup", requireAdmin, ipLookupLimiter, async (req, res, next) => {
+  const lookupPublicIP = async (req, res, next) => {
     try {
       const rawIP = typeof req.body?.ip === "string" ? req.body.ip.trim() : "";
       const ip = normalizeIP(rawIP);
@@ -233,7 +234,9 @@ function createApp({ config, repository, visitorService, geoService, analytics, 
       res.json({ success: true, data: { ip, version: isIP(ip) === 6 ? "IPv6" : "IPv4", geo,
         notice: "IP geolocation is approximate. It does not reveal GPS coordinates, a street address, or device identity." } });
     } catch (error) { next(error); }
-  });
+  };
+  app.post("/api/public/ip-lookup", publicIpLookupLimiter, lookupPublicIP);
+  app.post("/api/admin/ip-lookup", requireAdmin, ipLookupLimiter, lookupPublicIP);
 
   app.get("/api/admin/history", requireAdmin, async (req, res, next) => {
     try {
