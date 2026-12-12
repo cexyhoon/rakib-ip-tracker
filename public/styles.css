@@ -269,3 +269,24 @@ input::placeholder { color: #66748b; }
 .visitor-detail-map-wrap { margin-top: 24px; }
 .visitor-detail-map-wrap .admin-visitor-map { height: 300px; min-height: 260px; }
 .visitor-detail-map-wrap .map-disclaimer { margin-top: 10px; }
+
+
+/* Admin arbitrary public-IP intelligence lookup */
+.ip-lookup-card { margin: 18px 0; padding: 22px; }
+.ip-lookup-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; margin: 18px 0 10px; }
+.ip-lookup-form input { min-width: 0; width: 100%; min-height: 45px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--text); background: rgba(4, 9, 18, .55); }
+.ip-lookup-form .button { min-width: 112px; }
+.ip-lookup-results { margin-top: 18px; padding-top: 17px; border-top: 1px solid var(--line); }
+.ip-lookup-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 15px; }
+.ip-lookup-summary strong { font: 600 20px "DM Mono", monospace; overflow-wrap: anywhere; }
+.ip-lookup-summary span { color: var(--muted); font-size: 10px; }
+.ip-lookup-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 12px 0 18px; }
+.ip-lookup-grid .dialog-field { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.018); }
+.ip-lookup-grid .dialog-field strong { overflow-wrap: anywhere; }
+.ip-lookup-results h3 { margin: 16px 0 8px; color: var(--muted); font-size: 11px; }
+.ip-lookup-map-link { margin: 12px 0; }
+@media (max-width: 650px) {
+  .ip-lookup-form { grid-template-columns: 1fr; }
+  .ip-lookup-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 380px) { .ip-lookup-grid { grid-template-columns: 1fr; } }
