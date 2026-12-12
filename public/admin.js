@@ -232,6 +232,42 @@ async function loadHistory() {
 }
 
 function fieldValue(geo, name) { const value = geo?.fields?.[name]?.value; return value === null || value === undefined || value === "" ? "Unavailable" : value; }
+function renderIpLookup(data) {
+  const fields = data.geo?.fields || {};
+  const rows = [
+    ["Country", fields.country?.value], ["Country code", fields.countryCode?.value],
+    ["Region", fields.region?.value], ["City", fields.city?.value],
+    ["Postal code", fields.postal?.value], ["Timezone", fields.timezone?.value],
+    ["ISP", fields.isp?.value], ["Organization", fields.organization?.value],
+    ["ASN", fields.asn?.value], ["Latitude (approx.)", fields.latitude?.value],
+    ["Longitude (approx.)", fields.longitude?.value]
+  ];
+  const security = data.geo?.security || {};
+  const securityRows = [["VPN", security.vpn?.value], ["Proxy", security.proxy?.value],
+    ["Tor", security.tor?.value], ["Hosting", security.hosting?.value]];
+  const value = item => item === null || item === undefined || item === "" ? "Unavailable" :
+    typeof item === "boolean" ? (item ? "Yes" : "No") : String(item);
+  const coordinates = [fields.latitude?.value, fields.longitude?.value].map(Number);
+  const hasCoordinates = coordinates.every(Number.isFinite) &&
+    Math.abs(coordinates[0]) <= 90 && Math.abs(coordinates[1]) <= 180;
+  const mapLink = hasCoordinates
+    ? '<a class="button button-quiet" href="https://www.openstreetmap.org/?mlat=' + encodeURIComponent(coordinates[0]) +
+      '&mlon=' + encodeURIComponent(coordinates[1]) + '#map=9/' + encodeURIComponent(coordinates[0]) + '/' +
+      encodeURIComponent(coordinates[1]) + '" target="_blank" rel="noopener noreferrer">View approximate map</a>'
+    : "";
+  $("ip-lookup-results").innerHTML =
+    '<div class="ip-lookup-summary"><strong>' + escapeHTML(data.ip) + '</strong><span>' +
+    escapeHTML(data.version) + ' · ' + escapeHTML(data.geo?.source || "Geolocation provider") + '</span></div>' +
+    '<div class="ip-lookup-grid">' + rows.map(([label, item]) =>
+      '<div class="dialog-field"><span>' + escapeHTML(label) + '</span><strong>' + escapeHTML(value(item)) + '</strong></div>'
+    ).join("") + '</div><h3>Provider-reported network signals</h3><div class="ip-lookup-grid">' +
+    securityRows.map(([label, item]) => '<div class="dialog-field"><span>' + escapeHTML(label) +
+      '</span><strong>' + escapeHTML(value(item)) + '</strong></div>').join("") +
+    '</div><div class="ip-lookup-map-link">' + mapLink + '</div><p class="map-disclaimer">' +
+    escapeHTML(data.notice || "Approximate IP geolocation only; not an exact GPS location.") + '</p>';
+  $("ip-lookup-results").hidden = false;
+}
+
 
 
 function renderHistory(records) {
@@ -421,6 +457,29 @@ async function exportRecords(format) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) { setMessage($("admin-message"), error.message, "error"); }
 }
+
+$("ip-lookup-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const ip = $("ip-lookup-input").value.trim();
+  if (!ip) return;
+  const button = $("ip-lookup-button");
+  button.disabled = true;
+  $("ip-lookup-results").hidden = true;
+  $("ip-lookup-state").textContent = "Looking up public IP…";
+  try {
+    const result = await api("/api/admin/ip-lookup", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ip })
+    });
+    renderIpLookup(result);
+    $("ip-lookup-state").textContent = result.geo?.status === "failed"
+      ? "Provider lookup failed. Try again later."
+      : result.geo?.status === "unavailable" ? "The provider returned no usable geolocation details."
+      : "Lookup complete. Location precision is approximate.";
+  } catch (error) {
+    $("ip-lookup-state").textContent = error.message || "IP lookup failed.";
+  } finally { button.disabled = false; }
+});
 
 $("history-search").addEventListener("input", () => {
   state.search = $("history-search").value.trim().slice(0, 80);

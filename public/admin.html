@@ -28,6 +28,18 @@
 
       <section class="glass-card control-center" aria-labelledby="control-title"><div><p class="section-kicker">DATA CONTROL CENTER</p><h2 id="control-title">Visitor history retention</h2><p class="admin-subtitle">Destructive actions require a typed confirmation and an authenticated admin session.</p></div><div class="control-actions"><button class="button button-danger" type="button" data-clear="24h">Clear last 24 hours</button><button class="button button-danger" type="button" data-clear="7d">Clear last 7 days</button><button class="button button-danger" type="button" data-clear="history">Clear all history</button></div><div id="control-message" class="control-message" role="status" aria-live="polite"></div></section>
 
+      <section class="glass-card ip-lookup-card" aria-labelledby="ip-lookup-title">
+        <div class="card-heading"><div><p class="section-kicker">NETWORK INTELLIGENCE</p><h2 id="ip-lookup-title">IP Intelligence Search</h2><p class="admin-subtitle">Look up a public IPv4 or IPv6 address. Results are approximate network-level information, not a device or GPS trace.</p></div></div>
+        <form id="ip-lookup-form" class="ip-lookup-form">
+          <label class="sr-only" for="ip-lookup-input">Public IP address</label>
+          <input id="ip-lookup-input" type="text" inputmode="url" autocomplete="off" maxlength="45" placeholder="Enter IPv4 or IPv6 address" required>
+          <button id="ip-lookup-button" class="button button-primary" type="submit">Search IP</button>
+        </form>
+        <p id="ip-lookup-state" class="history-state" role="status">Enter a public IP address to inspect its available network information.</p>
+        <div id="ip-lookup-results" class="ip-lookup-results" hidden></div>
+        <p class="map-disclaimer">Privacy note: IP lookup cannot identify an exact phone location, home address, person, phone model, or browser. Coordinates are approximate.</p>
+      </section>
+
       <section class="glass-card admin-history-card"><div class="card-heading history-heading"><div><p class="section-kicker">RESTRICTED RECORDS</p><h2>Visitor history</h2></div><div class="history-actions"><button id="export-csv" class="button button-quiet" type="button">Export CSV</button><button id="export-json" class="button button-quiet" type="button">Export JSON</button></div></div><div class="history-filters"><label class="sr-only" for="history-search">Search visitor history</label><input id="history-search" type="search" placeholder="Search IP, location, device…"><label class="sr-only" for="history-country">Filter by country</label><select id="history-country"><option value="">All locations</option></select><label class="sr-only" for="history-device">Filter by device</label><select id="history-device"><option value="">All devices</option></select></div><div id="history-state" class="history-state" role="status">Loading restricted records…</div><div id="history-list" class="history-list"></div><div class="pagination"><button id="history-prev" class="button button-quiet" type="button" disabled>Previous</button><span id="history-page">Page 1</span><button id="history-next" class="button button-quiet" type="button" disabled>Next</button></div></section>
       <footer class="admin-footer"><span>Session protected with an HTTP-only cookie.</span><button id="refresh-admin" class="text-button" type="button">Refresh data</button></footer>
     </section>

@@ -93,7 +93,18 @@ async function withServer(fn, { rateLimit = 30, trustProxyHops = 0, stagingPassw
     const unsubscribe = originalSubscribe(listener);
     return () => { activeSSEListeners -= 1; unsubscribe(); };
   };
-  const geoService = { health: () => ({ provider: "mock", state: "error", lastCheckedAt: null, lastErrorCode: "network_error" }) };
+  const geoService = {
+    health: () => ({ provider: "mock", state: "online", lastCheckedAt: null, lastErrorCode: null }),
+    async lookup(ip) {
+      const value = item => ({ value: item, status: item == null ? "unavailable" : "available" });
+      return { status: "partial", precision: "approximate", source: "mock",
+        fields: { country: value("United States"), countryCode: value("US"), region: value("Virginia"),
+          city: value("Ashburn"), postal: value(null), timezone: value("America/New_York"),
+          isp: value("Example ISP"), organization: value("Example Network"), asn: value("AS15169"),
+          latitude: value(39.03), longitude: value(-77.5) },
+        security: { vpn: value(false), proxy: value(false), tor: value(false), hosting: value(true) } };
+    }
+  };
   const loggedErrors = [];
   const config = { adminPassword: password, nodeEnv: "test", trustProxyHops, publicRateLimit: rateLimit, loginRateLimit: 5,
     ...(secureCookies ? { secureCookies: true } : {}),
@@ -348,6 +359,72 @@ test("session and security analytics restore privacy-reduced legacy contracts be
   });
 });
 
+test("public IP lookup is available without admin login and rejects unsafe addresses", async () => {
+  await withServer(async ({ origin }) => {
+    const response = await fetch(origin + "/api/public/ip-lookup", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ip: "8.8.8.8" })
+    });
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(payload.success, true);
+    assert.equal(payload.data.ip, "8.8.8.8");
+    assert.equal(payload.data.version, "IPv4");
+    assert.equal(payload.data.geo.fields.city.value, "Ashburn");
+    assert.match(payload.data.notice, /does not reveal GPS/i);
+    const invalid = await fetch(origin + "/api/public/ip-lookup", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ip: "not-an-ip" })
+    });
+    assert.equal(invalid.status, 400);
+    const privateIP = await fetch(origin + "/api/public/ip-lookup", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ip: "192.168.1.10" })
+    });
+    assert.equal(privateIP.status, 422);
+  });
+});
+
+test("arbitrary public IP lookup is admin-protected and returns approximate network data", async () => {
+  await withServer(async ({ origin }) => {
+    const denied = await fetch(origin + "/api/admin/ip-lookup", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ip: "8.8.8.8" })
+    });
+    assert.equal(denied.status, 401);
+
+    const login = await fetch(origin + "/api/admin/auth/login", {
+      method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({ password })
+    });
+    const cookie = login.headers.get("set-cookie").split(";")[0];
+    const response = await fetch(origin + "/api/admin/ip-lookup", {
+      method: "POST", headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ ip: "8.8.8.8" })
+    });
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(payload.data.ip, "8.8.8.8");
+    assert.equal(payload.data.version, "IPv4");
+    assert.equal(payload.data.geo.fields.city.value, "Ashburn");
+    assert.equal(payload.data.geo.precision, "approximate");
+    assert.match(payload.data.notice, /does not reveal GPS/i);
+  });
+});
+
+test("arbitrary IP lookup rejects invalid and non-public addresses", async () => {
+  await withServer(async ({ origin }) => {
+    const login = await fetch(origin + "/api/admin/auth/login", {
+      method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({ password })
+    });
+    const cookie = login.headers.get("set-cookie").split(";")[0];
+    const lookup = ip => fetch(origin + "/api/admin/ip-lookup", {
+      method: "POST", headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ ip })
+    });
+    assert.equal((await lookup("not-an-ip")).status, 400);
+    assert.equal((await lookup("192.168.1.10")).status, 422);
+    assert.equal((await lookup("203.0.113.8")).status, 422);
+  });
+});
+
 test("admin login enables protected API access and logout revokes the server session", async () => {
   await withServer(async ({ origin }) => {
     const denied = await fetch(`${origin}/api/admin/analytics/overview`);
@@ -553,60 +630,36 @@ test("live refresh uses bounded authenticated polling rather than a long-lived S
   });
 });
 
-test("temporary staging Basic Auth protects app, visitor collection, admin APIs, and exports while leaving health public", async () => {
+test("temporary staging has no extra login gate while admin APIs still require ADMIN_PASSWORD", async () => {
   const stagingPassword = "synthetic-staging-access-password-which-is-long-enough";
-  const expectedAuthorization = `Basic ${Buffer.from(`rakib-staging:${stagingPassword}`).toString("base64")}`;
-  await withServer(async ({ origin, repository, loggedErrors }) => {
-    const health = await fetch(`${origin}/healthz`);
-    assert.equal(health.status, 200);
-
-    const missing = await fetch(`${origin}/api/public/intelligence`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-    assert.equal(missing.status, 401);
-    assert.match(missing.headers.get("www-authenticate"), /^Basic realm=/);
-    assert.equal(repository.records.length, 0);
-    assert.equal((await fetch(`${origin}/`)).status, 401);
-    assert.equal((await fetch(`${origin}/api/admin/history`)).status, 401);
-    assert.equal((await fetch(`${origin}/api/admin/export`)).status, 401);
-
-    for (const authorization of ["Basic invalid", "Bearer token", "Basic !!!", `Basic ${Buffer.from(`rakib-staging:wrong-${stagingPassword}`).toString("base64")}`]) {
-      const denied = await fetch(`${origin}/api/public/intelligence`, {
-        method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json" }, body: "{}"
-      });
-      assert.equal(denied.status, 401);
-    }
-    assert.equal(repository.records.length, 0);
-
-    const accepted = await fetch(`${origin}/api/public/intelligence`, {
-      method: "POST", headers: { Authorization: expectedAuthorization, "Content-Type": "application/json" }, body: "{}"
+  await withServer(async ({ origin, repository }) => {
+    assert.equal((await fetch(`${origin}/healthz`)).status, 200);
+    assert.equal((await fetch(`${origin}/`)).status, 200);
+    const collected = await fetch(`${origin}/api/public/intelligence`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
     });
-    assert.equal(accepted.status, 201);
+    assert.equal(collected.status, 201);
     assert.equal(repository.records.length, 1);
-    assert.equal((await fetch(`${origin}/api/admin/history`, { headers: { Authorization: expectedAuthorization } })).status, 401);
-    const stagingLogin = await fetch(`${origin}/api/admin/auth/login`, {
-      method: "POST", headers: {
-        Authorization: expectedAuthorization,
-        Origin: `https://${new URL(origin).host}`,
-        "Content-Type": "application/json"
-      }, body: JSON.stringify({ password })
+    assert.equal((await fetch(`${origin}/api/admin/history`)).status, 401);
+    const login = await fetch(`${origin}/api/admin/auth/login`, {
+      method: "POST", headers: { Origin: `https://${new URL(origin).host}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ password })
     });
-    assert.equal(stagingLogin.status, 200);
-    assert.match(stagingLogin.headers.get("set-cookie"), /; Secure/);
-    assert.equal(JSON.stringify(loggedErrors).includes(stagingPassword), false);
+    assert.equal(login.status, 200);
+    assert.match(login.headers.get("set-cookie"), /; Secure/);
   }, { stagingPassword });
 });
 
-test("temporary staging access gate rate-limits repeated failed credentials without blocking health", async () => {
+test("temporary staging allows public page access without an extra password prompt", async () => {
   const stagingPassword = "synthetic-staging-access-password-which-is-long-enough";
   await withServer(async ({ origin }) => {
     const statuses = [];
-    for (let attempt = 0; attempt < 11; attempt += 1) {
-      statuses.push((await fetch(`${origin}/`)).status);
-    }
-    assert.deepEqual(statuses, [...Array(10).fill(401), 429]);
+    for (let attempt = 0; attempt < 11; attempt += 1) statuses.push((await fetch(`${origin}/`)).status);
+    assert.deepEqual(statuses, Array(11).fill(200));
+    assert.equal((await fetch(`${origin}/api/admin/history`)).status, 401);
     assert.equal((await fetch(`${origin}/healthz`)).status, 200);
   }, { stagingPassword });
 });
-
 
 test("admin map points API returns validated approximate coordinates only to admins", async () => {
   await withServer(async ({ origin, repository }) => {

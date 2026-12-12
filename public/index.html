@@ -21,7 +21,7 @@
     </a>
     <button id="nav-toggle" class="mobile-menu-button" type="button" aria-expanded="false" aria-controls="main-navigation" aria-label="Open navigation"><span></span><span></span><span></span></button>
     <nav id="main-navigation" class="desktop-nav" aria-label="Main navigation">
-      <a href="#profile">Your profile</a><a href="#history">Privacy</a>
+      <a href="#profile">Your profile</a><a href="#ip-search">IP Search</a><a href="#history">Privacy</a>
     </nav>
     
   </header>
@@ -67,6 +67,20 @@
           <details class="ua-details"><summary>User-Agent string</summary><code id="ua-value">Not shared</code></details>
         </article>
       </div>
+    </section>
+
+    <section id="ip-search" class="section-block" aria-labelledby="ip-search-title">
+      <div class="section-heading"><div><p class="section-kicker">PUBLIC IP INTELLIGENCE</p><h2 id="ip-search-title">Look up any public IP</h2></div><p class="section-note">Search an IPv4 or IPv6 address. No admin account is required.</p></div>
+      <article class="glass-card ip-lookup-card">
+        <form id="public-ip-lookup-form" class="ip-lookup-form">
+          <label class="sr-only" for="public-ip-lookup-input">IP address</label>
+          <input id="public-ip-lookup-input" name="ip" type="text" inputmode="url" autocomplete="off" spellcheck="false" maxlength="45" placeholder="Example: 8.8.8.8 or 2001:4860:4860::8888" required>
+          <button id="public-ip-lookup-button" class="button button-primary" type="submit">Search IP</button>
+        </form>
+        <p id="public-ip-lookup-state" class="inline-message" role="status" aria-live="polite">Enter a public IP address to view approximate network information.</p>
+        <div id="public-ip-lookup-results" class="ip-lookup-results" hidden></div>
+        <p class="map-disclaimer">IP location is approximate and may point to an ISP or network gateway, not a person's exact location. Private and reserved IP addresses are not supported. Public searches are rate-limited.</p>
+      </article>
     </section>
 
     <section class="section-block signals-section" aria-labelledby="signals-title">

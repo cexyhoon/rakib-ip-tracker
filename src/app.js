@@ -1,8 +1,10 @@
 "use strict";
 
 const path = require("node:path");
+const { isIP } = require("node:net");
+const { normalizeIP, isNonPublicIP } = require("./lib/ip");
 const express = require("express");
-const { createAdminAuth, createStagingAccessGate, isSameOrigin } = require("./auth/adminAuth");
+const { createAdminAuth, isSameOrigin } = require("./auth/adminAuth");
 const { createRateLimiter } = require("./lib/rateLimit");
 const { validateClientSignals } = require("./lib/validateClientSignals");
 const { createLogger } = require("./lib/log");
@@ -44,6 +46,8 @@ function createApp({ config, repository, visitorService, geoService, analytics, 
   const publicLimiter = createRateLimiter({ windowMs: 60_000, max: config.publicRateLimit, now, bucketName: "public", ...sharedLimit });
   const historyLimiter = createRateLimiter({ windowMs: 60_000, max: config.publicRateLimit * 2, now, bucketName: "history", ...sharedLimit });
   const loginLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: config.loginRateLimit, now, bucketName: "login", ...sharedLimit });
+  const ipLookupLimiter = createRateLimiter({ windowMs: 60_000, max: 20, now, bucketName: "admin-ip-lookup", ...sharedLimit });
+  const publicIpLookupLimiter = createRateLimiter({ windowMs: 60_000, max: 10, now, bucketName: "public-ip-lookup", ...sharedLimit });
   const requestCounts = new Map();
 
   app.disable("x-powered-by");
@@ -97,7 +101,6 @@ function createApp({ config, repository, visitorService, geoService, analytics, 
     next();
   });
 
-  if (config.stagingMode) app.use(createStagingAccessGate(config.stagingAccessPassword));
   app.use((req, res, next) => {
     let limiter = null;
     if ((req.method === "POST" && ["/api/public/intelligence", "/api/track", "/api/analytics/pageview"].includes(req.path)) ||
@@ -216,6 +219,24 @@ function createApp({ config, repository, visitorService, geoService, analytics, 
   app.get("/api/live/status", async (req, res, next) => {
     try { res.json({ success: true, authenticated: await auth.isAuthenticated(req) }); } catch (error) { next(error); }
   });
+
+  const lookupPublicIP = async (req, res, next) => {
+    try {
+      const rawIP = typeof req.body?.ip === "string" ? req.body.ip.trim() : "";
+      const ip = normalizeIP(rawIP);
+      if (!ip || ip.length > 45 || isIP(ip) === 0) {
+        return res.status(400).json({ success: false, error: { code: "INVALID_IP", message: "Enter a valid IPv4 or IPv6 address." } });
+      }
+      if (isNonPublicIP(ip)) {
+        return res.status(422).json({ success: false, error: { code: "NON_PUBLIC_IP", message: "Private, reserved, and non-routable IP addresses cannot be geolocated." } });
+      }
+      const geo = await geoService.lookup(ip);
+      res.json({ success: true, data: { ip, version: isIP(ip) === 6 ? "IPv6" : "IPv4", geo,
+        notice: "IP geolocation is approximate. It does not reveal GPS coordinates, a street address, or device identity." } });
+    } catch (error) { next(error); }
+  };
+  app.post("/api/public/ip-lookup", publicIpLookupLimiter, lookupPublicIP);
+  app.post("/api/admin/ip-lookup", requireAdmin, ipLookupLimiter, lookupPublicIP);
 
   app.get("/api/admin/history", requireAdmin, async (req, res, next) => {
     try {
