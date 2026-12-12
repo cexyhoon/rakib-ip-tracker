@@ -359,6 +359,29 @@ test("session and security analytics restore privacy-reduced legacy contracts be
   });
 });
 
+test("public IP lookup is available without admin login and rejects unsafe addresses", async () => {
+  await withServer(async ({ origin }) => {
+    const response = await fetch(origin + "/api/public/ip-lookup", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ip: "8.8.8.8" })
+    });
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(payload.success, true);
+    assert.equal(payload.data.ip, "8.8.8.8");
+    assert.equal(payload.data.version, "IPv4");
+    assert.equal(payload.data.geo.fields.city.value, "Ashburn");
+    assert.match(payload.data.notice, /does not reveal GPS/i);
+    const invalid = await fetch(origin + "/api/public/ip-lookup", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ip: "not-an-ip" })
+    });
+    assert.equal(invalid.status, 400);
+    const privateIP = await fetch(origin + "/api/public/ip-lookup", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ip: "192.168.1.10" })
+    });
+    assert.equal(privateIP.status, 422);
+  });
+});
+
 test("arbitrary public IP lookup is admin-protected and returns approximate network data", async () => {
   await withServer(async ({ origin }) => {
     const denied = await fetch(origin + "/api/admin/ip-lookup", {
