@@ -630,60 +630,36 @@ test("live refresh uses bounded authenticated polling rather than a long-lived S
   });
 });
 
-test("temporary staging Basic Auth protects app, visitor collection, admin APIs, and exports while leaving health public", async () => {
+test("temporary staging has no extra login gate while admin APIs still require ADMIN_PASSWORD", async () => {
   const stagingPassword = "synthetic-staging-access-password-which-is-long-enough";
-  const expectedAuthorization = `Basic ${Buffer.from(`rakib-staging:${stagingPassword}`).toString("base64")}`;
-  await withServer(async ({ origin, repository, loggedErrors }) => {
-    const health = await fetch(`${origin}/healthz`);
-    assert.equal(health.status, 200);
-
-    const missing = await fetch(`${origin}/api/public/intelligence`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-    assert.equal(missing.status, 401);
-    assert.match(missing.headers.get("www-authenticate"), /^Basic realm=/);
-    assert.equal(repository.records.length, 0);
-    assert.equal((await fetch(`${origin}/`)).status, 401);
-    assert.equal((await fetch(`${origin}/api/admin/history`)).status, 401);
-    assert.equal((await fetch(`${origin}/api/admin/export`)).status, 401);
-
-    for (const authorization of ["Basic invalid", "Bearer token", "Basic !!!", `Basic ${Buffer.from(`rakib-staging:wrong-${stagingPassword}`).toString("base64")}`]) {
-      const denied = await fetch(`${origin}/api/public/intelligence`, {
-        method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json" }, body: "{}"
-      });
-      assert.equal(denied.status, 401);
-    }
-    assert.equal(repository.records.length, 0);
-
-    const accepted = await fetch(`${origin}/api/public/intelligence`, {
-      method: "POST", headers: { Authorization: expectedAuthorization, "Content-Type": "application/json" }, body: "{}"
+  await withServer(async ({ origin, repository }) => {
+    assert.equal((await fetch(`${origin}/healthz`)).status, 200);
+    assert.equal((await fetch(`${origin}/`)).status, 200);
+    const collected = await fetch(`${origin}/api/public/intelligence`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
     });
-    assert.equal(accepted.status, 201);
+    assert.equal(collected.status, 201);
     assert.equal(repository.records.length, 1);
-    assert.equal((await fetch(`${origin}/api/admin/history`, { headers: { Authorization: expectedAuthorization } })).status, 401);
-    const stagingLogin = await fetch(`${origin}/api/admin/auth/login`, {
-      method: "POST", headers: {
-        Authorization: expectedAuthorization,
-        Origin: `https://${new URL(origin).host}`,
-        "Content-Type": "application/json"
-      }, body: JSON.stringify({ password })
+    assert.equal((await fetch(`${origin}/api/admin/history`)).status, 401);
+    const login = await fetch(`${origin}/api/admin/auth/login`, {
+      method: "POST", headers: { Origin: `https://${new URL(origin).host}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ password })
     });
-    assert.equal(stagingLogin.status, 200);
-    assert.match(stagingLogin.headers.get("set-cookie"), /; Secure/);
-    assert.equal(JSON.stringify(loggedErrors).includes(stagingPassword), false);
+    assert.equal(login.status, 200);
+    assert.match(login.headers.get("set-cookie"), /; Secure/);
   }, { stagingPassword });
 });
 
-test("temporary staging access gate rate-limits repeated failed credentials without blocking health", async () => {
+test("temporary staging allows public page access without an extra password prompt", async () => {
   const stagingPassword = "synthetic-staging-access-password-which-is-long-enough";
   await withServer(async ({ origin }) => {
     const statuses = [];
-    for (let attempt = 0; attempt < 11; attempt += 1) {
-      statuses.push((await fetch(`${origin}/`)).status);
-    }
-    assert.deepEqual(statuses, [...Array(10).fill(401), 429]);
+    for (let attempt = 0; attempt < 11; attempt += 1) statuses.push((await fetch(`${origin}/`)).status);
+    assert.deepEqual(statuses, Array(11).fill(200));
+    assert.equal((await fetch(`${origin}/api/admin/history`)).status, 401);
     assert.equal((await fetch(`${origin}/healthz`)).status, 200);
   }, { stagingPassword });
 });
-
 
 test("admin map points API returns validated approximate coordinates only to admins", async () => {
   await withServer(async ({ origin, repository }) => {
